@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Resume Parser — High-Level Design</title>
+<style>
+  :root{
+    --bg1:#0f172a; --bg2:#1e1b4b; --bg3:#0c4a6e;
+    --ink:#e2e8f0; --muted:#94a3b8;
+    --ui:#38bdf8; --api:#a78bfa; --parser:#34d399; --llm:#fbbf24; --openai:#f472b6; --db:#fb7185;
+    --card:rgba(255,255,255,.06); --stroke:rgba(255,255,255,.14);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--ink);
+    background:linear-gradient(135deg,var(--bg1),var(--bg2),var(--bg3),#082f49);
+    background-size:400% 400%;
+    animation:bgshift 18s ease infinite;
+    min-height:100vh; padding:32px 20px 56px;
+  }
+  @keyframes bgshift{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+  header{max-width:1100px;margin:0 auto 22px;text-align:center}
+  header h1{font-size:clamp(24px,4vw,40px);font-weight:800;letter-spacing:-.5px;
+    background:linear-gradient(90deg,#38bdf8,#a78bfa,#f472b6);
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  header p{color:var(--muted);margin-top:8px;font-size:15px}
+  .wrap{max-width:1100px;margin:0 auto;
+    background:rgba(15,23,42,.35);border:1px solid var(--stroke);
+    border-radius:22px;padding:18px;backdrop-filter:blur(8px);
+    box-shadow:0 24px 60px rgba(0,0,0,.45)}
+  svg{width:100%;height:auto;display:block}
+
+  .node rect{rx:16;filter:drop-shadow(0 8px 18px rgba(0,0,0,.4))}
+  .node .title{font-weight:700;font-size:16px;fill:#fff}
+  .node .sub{font-size:11.5px;fill:var(--muted)}
+  .node .tag{font-size:10.5px;font-weight:700;letter-spacing:.6px}
+
+  .flow{stroke-width:3;fill:none;stroke-linecap:round;
+    stroke-dasharray:10 12;animation:dash 1s linear infinite}
+  @keyframes dash{to{stroke-dashoffset:-22}}
+  .flow.rev{animation:dashrev 1.1s linear infinite}
+  @keyframes dashrev{to{stroke-dashoffset:22}}
+  .edgelabel{font-size:11px;fill:var(--ink);font-weight:600}
+  .edgebg{fill:rgba(15,23,42,.85);rx:6}
+
+  .pulse{animation:pulse 2.4s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:.55}50%{opacity:1}}
+
+  .legend{max-width:1100px;margin:20px auto 0;display:flex;flex-wrap:wrap;
+    gap:10px 18px;justify-content:center;color:var(--muted);font-size:13px}
+  .legend span{display:inline-flex;align-items:center;gap:7px}
+  .dot{width:11px;height:11px;border-radius:3px;display:inline-block}
+
+  .steps{max-width:1100px;margin:26px auto 0;display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+  .step{background:var(--card);border:1px solid var(--stroke);border-radius:14px;padding:14px 16px}
+  .step b{display:block;color:#fff;font-size:13px;margin-bottom:4px}
+  .step .n{display:inline-block;width:22px;height:22px;border-radius:50%;
+    background:linear-gradient(135deg,#38bdf8,#a78bfa);color:#0f172a;font-weight:800;
+    font-size:12px;text-align:center;line-height:22px;margin-right:6px}
+  .step p{color:var(--muted);font-size:12.5px;line-height:1.5}
+  footer{max-width:1100px;margin:24px auto 0;text-align:center;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+  <header>
+    <h1>Resume Parser — High-Level Design</h1>
+    <p>How a resume flows from upload to clean, structured data · animated data flow</p>
+  </header>
+
+  <div class="wrap">
+    <svg viewBox="0 0 1040 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Architecture diagram">
+      <defs>
+        <marker id="arrow" markerWidth="11" markerHeight="11" refX="8" refY="4" orient="auto">
+          <path d="M0,0 L9,4 L0,8 Z" fill="#cbd5e1"/>
+        </marker>
+        <linearGradient id="g-ui" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0ea5e9"/><stop offset="1" stop-color="#0369a1"/></linearGradient>
+        <linearGradient id="g-api" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#6d28d9"/></linearGradient>
+        <linearGradient id="g-parser" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10b981"/><stop offset="1" stop-color="#047857"/></linearGradient>
+        <linearGradient id="g-llm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f59e0b"/><stop offset="1" stop-color="#b45309"/></linearGradient>
+        <linearGradient id="g-openai" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ec4899"/><stop offset="1" stop-color="#be185d"/></linearGradient>
+        <linearGradient id="g-db" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f43f5e"/><stop offset="1" stop-color="#9f1239"/></linearGradient>
+      </defs>
+
+      <!-- ============ EDGES (drawn first, behind nodes) ============ -->
+      <!-- User -> UI -->
+      <path id="e1" class="flow" stroke="var(--ui)" d="M150,120 L150,175"/>
+      <!-- UI -> API (request) -->
+      <path id="e2" class="flow" stroke="var(--api)" marker-end="url(#arrow)" d="M260,215 L420,215"/>
+      <!-- API -> UI (response) -->
+      <path id="e2r" class="flow rev" stroke="var(--ui)" marker-end="url(#arrow)" d="M420,250 L260,250"/>
+      <!-- API -> Parser -->
+      <path id="e3" class="flow" stroke="var(--parser)" marker-end="url(#arrow)" d="M540,260 L300,400"/>
+      <!-- Parser -> LLM (text) -->
+      <path id="e4" class="flow" stroke="var(--llm)" marker-end="url(#arrow)" d="M330,430 L560,430"/>
+      <!-- LLM -> OpenAI -->
+      <path id="e5" class="flow" stroke="var(--openai)" marker-end="url(#arrow)" d="M650,470 L650,540"/>
+      <!-- OpenAI -> LLM (structured back) -->
+      <path id="e5r" class="flow rev" stroke="var(--openai)" marker-end="url(#arrow)" d="M700,540 L700,470"/>
+      <!-- LLM -> API (data) -->
+      <path id="e6" class="flow rev" stroke="var(--llm)" marker-end="url(#arrow)" d="M620,400 L560,270"/>
+      <!-- API -> DB (save) -->
+      <path id="e7" class="flow" stroke="var(--db)" marker-end="url(#arrow)" d="M620,235 L840,300"/>
+      <!-- DB -> API (fetch by id) -->
+      <path id="e7r" class="flow rev" stroke="var(--db)" marker-end="url(#arrow)" d="M860,330 L640,260"/>
+
+      <!-- moving packets along key paths -->
+      <circle r="5" fill="#7dd3fc"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#e2"/></animateMotion></circle>
+      <circle r="5" fill="#6ee7b7"><animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#e3"/></animateMotion></circle>
+      <circle r="5" fill="#fcd34d"><animateMotion dur="2.0s" repeatCount="indefinite"><mpath href="#e4"/></animateMotion></circle>
+      <circle r="5" fill="#f9a8d4"><animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#e5"/></animateMotion></circle>
+      <circle r="5" fill="#fda4af"><animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#e7"/></animateMotion></circle>
+
+      <!-- edge labels -->
+      <g><rect class="edgebg" x="300" y="198" width="80" height="18" rx="6"/><text class="edgelabel" x="307" y="211">POST /upload</text></g>
+      <g><rect class="edgebg" x="300" y="240" width="78" height="18" rx="6"/><text class="edgelabel" x="307" y="253">JSON + id</text></g>
+      <g><rect class="edgebg" x="392" y="430" width="86" height="18" rx="6" transform="translate(-20,-9)"/><text class="edgelabel" x="380" y="425">resume text</text></g>
+      <g><rect class="edgebg" x="690" y="498" width="92" height="18" rx="6"/><text class="edgelabel" x="697" y="511">API call ↕</text></g>
+      <g><rect class="edgebg" x="720" y="252" width="92" height="18" rx="6"/><text class="edgelabel" x="727" y="265">save / fetch</text></g>
+
+      <!-- ============ NODES ============ -->
+      <!-- User -->
+      <g class="node">
+        <rect x="70" y="60" width="160" height="60" fill="var(--card)" stroke="var(--stroke)"/>
+        <text class="tag" x="86" y="84" fill="#7dd3fc">USER</text>
+        <text class="title" x="86" y="104">You · Browser</text>
+      </g>
+
+      <!-- Streamlit UI -->
+      <g class="node">
+        <rect x="70" y="178" width="190" height="90" fill="url(#g-ui)"/>
+        <text class="tag" x="88" y="204" fill="#e0f2fe">FRONTEND</text>
+        <text class="title" x="88" y="226">React UI · Parchment</text>
+        <text class="sub" x="88" y="246">Upload · Extract button</text>
+        <text class="sub" x="88" y="261">Result cards</text>
+      </g>
+
+      <!-- FastAPI -->
+      <g class="node">
+        <rect x="425" y="170" width="200" height="100" fill="url(#g-api)"/>
+        <text class="tag" x="443" y="196" fill="#ede9fe">BACKEND · FastAPI</text>
+        <text class="title" x="443" y="218">REST API</text>
+        <text class="sub" x="443" y="238">POST /api/upload</text>
+        <text class="sub" x="443" y="254">GET /api/resume/{id}</text>
+      </g>
+
+      <!-- Parser service -->
+      <g class="node">
+        <rect x="150" y="385" width="190" height="90" fill="url(#g-parser)"/>
+        <text class="tag" x="168" y="411" fill="#d1fae5">SERVICE</text>
+        <text class="title" x="168" y="433">Parser</text>
+        <text class="sub" x="168" y="453">PyMuPDF / python-docx</text>
+        <text class="sub" x="168" y="468">file → plain text</text>
+      </g>
+
+      <!-- LLM service -->
+      <g class="node">
+        <rect x="560" y="385" width="190" height="90" fill="url(#g-llm)"/>
+        <text class="tag" x="578" y="411" fill="#fef3c7">SERVICE</text>
+        <text class="title" x="578" y="433">LLM Service</text>
+        <text class="sub" x="578" y="453">prompt + schema</text>
+        <text class="sub" x="578" y="468">text → structured data</text>
+      </g>
+
+      <!-- OpenAI -->
+      <g class="node">
+        <rect x="555" y="540" width="200" height="62" fill="url(#g-openai)"/>
+        <text class="tag" x="573" y="565" fill="#fce7f3">EXTERNAL API</text>
+        <text class="title" x="573" y="586">OpenAI · gpt-4o-mini</text>
+      </g>
+
+      <!-- SQLite -->
+      <g class="node">
+        <rect x="820" y="270" width="180" height="86" fill="url(#g-db)"/>
+        <text class="tag" x="838" y="296" fill="#ffe4e6">STORAGE</text>
+        <text class="title" x="838" y="318">SQLite DB</text>
+        <text class="sub" x="838" y="338">saves by document_id</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="legend">
+    <span><i class="dot" style="background:var(--ui)"></i>Frontend (Streamlit)</span>
+    <span><i class="dot" style="background:var(--api)"></i>Backend (FastAPI)</span>
+    <span><i class="dot" style="background:var(--parser)"></i>Parser service</span>
+    <span><i class="dot" style="background:var(--llm)"></i>LLM service</span>
+    <span><i class="dot" style="background:var(--openai)"></i>OpenAI API</span>
+    <span><i class="dot" style="background:var(--db)"></i>SQLite storage</span>
+  </div>
+
+  <div class="steps">
+    <div class="step"><b><span class="n">1</span>Upload</b><p>You pick a PDF/DOCX in the React web app and click <b>Extract</b>.</p></div>
+    <div class="step"><b><span class="n">2</span>Send to API</b><p>The UI POSTs the file to <b>/api/upload</b> on the FastAPI backend.</p></div>
+    <div class="step"><b><span class="n">3</span>Read text</b><p>The Parser service turns the file into plain text (PyMuPDF / python-docx).</p></div>
+    <div class="step"><b><span class="n">4</span>Extract with AI</b><p>The LLM service sends the text to <b>OpenAI</b> and gets back structured data matching our schema.</p></div>
+    <div class="step"><b><span class="n">5</span>Save</b><p>The result is stored in <b>SQLite</b> under a unique <b>document_id</b>.</p></div>
+    <div class="step"><b><span class="n">6</span>Show & retrieve</b><p>The UI renders the result in cards; <b>GET /api/resume/{id}</b> can fetch it again later.</p></div>
+  </div>
+
+  <footer>Resume Parser POC · React + FastAPI + OpenAI + SQLite · companion to BUILD_GUIDE.md</footer>
+</body>
+</html>

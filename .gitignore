@@ -1,0 +1,27 @@
+# Secrets
+.env
+
+# Virtual environment
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Database
+*.db
+
+# Uploaded files
+data/uploads/*
+!data/uploads/.gitkeep
+
+# OS / editor noise
+.DS_Store
+.idea/
+.vscode/
+.gstack/
